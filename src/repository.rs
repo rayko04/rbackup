@@ -1,10 +1,10 @@
 use std::{
-    fs::{self, OpenOptions},
-    io::Write,
-    path::{Path, PathBuf},
+    fs::{self, OpenOptions}, io::Write, path::{Path, PathBuf},
 };
 
-fn is_dir_empty(path: &Path) -> Result<bool, std::io::Error> {
+use serde::de::Expected;
+
+pub fn is_dir_empty(path: &Path) -> Result<bool, std::io::Error> {
     let mut entries = fs::read_dir(path)?;
     Ok(entries.next().transpose()?.is_none())
 }
@@ -26,6 +26,67 @@ pub fn validate_path(path: &Path) -> Result<(), std::io::Error> {
         },
         Ok(false) => Ok(()),
         Err(e) => Err(e),
+    }
+}
+
+#[derive(PartialEq)]
+enum ComponentKind {
+    File,
+    Directory,
+}
+
+const EXPECTED_LAYOUT: &[(&str, ComponentKind)] = &[
+    ("config", ComponentKind::File),
+    ("tmp", ComponentKind::Directory),
+    ("snapshots", ComponentKind::Directory),
+    ("objects", ComponentKind::Directory),
+];
+
+//Validate repo path
+//Check for the layout
+pub fn validate_repo(path: &Path) -> Result<(), std::io::Error> {
+    //reject a symlink to dir as repo
+    //path.is_dir() would allow a symlink to a dir
+    let metadata = fs::symlink_metadata(path)?;
+
+    if !metadata.is_dir() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "Path not a directory"))
+    } else if is_dir_empty(path)? {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "Directory empty"))
+    } else {
+
+        let entries = fs::read_dir(path)?;
+        let mut actual_layout = Vec::new();
+
+        for entry in entries {
+            let entry = entry?;
+            let file_type = entry.file_type()?;
+
+            let entry_type = if file_type.is_file() {
+                ComponentKind::File
+            } else if file_type.is_dir() {
+                ComponentKind::Directory
+            } else {
+                //ignore other types as long as reqlayout is present
+                continue;
+            };
+
+            actual_layout.push((entry.file_name(), entry_type));
+        }
+
+        for (expected_name, expected_kind) in EXPECTED_LAYOUT {
+            let found = actual_layout.iter().any(|(actual_name, actual_kind)| {
+                actual_name == expected_name && actual_kind == expected_kind
+            });
+
+            if !found {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "Incorrect repo path",
+                ));
+            }
+        }
+        Ok(())
     }
 }
 
