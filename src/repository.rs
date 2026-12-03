@@ -1,8 +1,8 @@
 use std::{
-    fs::{self, OpenOptions}, io::Write, path::{Path, PathBuf},
+    fs::{self, OpenOptions}, path::{Path, PathBuf},
 };
 
-use serde::de::Expected;
+use crate::config;
 
 pub fn is_dir_empty(path: &Path) -> Result<bool, std::io::Error> {
     let mut entries = fs::read_dir(path)?;
@@ -86,6 +86,16 @@ pub fn validate_repo(path: &Path) -> Result<(), std::io::Error> {
                 ));
             }
         }
+
+        let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(std::io::Error::other)?
+        .as_secs();
+
+        let config: config::RepositoryConfig = config::read_config(path)?;
+        if config.version != 1 || config.hash_algo != "sha256" || config.created_at == 0 || timestamp < config.created_at {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "Unsupported/Invalid Config Format"));
+        }
         Ok(())
     }
 }
@@ -155,7 +165,17 @@ pub fn create_repo(path: &Path, existed_path: &Path) -> Result<(), std::io::Erro
         new_mod = path.join("config");
         let mut file = OpenOptions::new().write(true).create_new(true).open(&new_mod)?;
         files.push(new_mod);
-        file.write_all(b"format_version = 1\n")?;
+
+        let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(std::io::Error::other)?
+        .as_secs();
+
+        config::write_config(&config::RepositoryConfig {
+            version: 1,
+            hash_algo: "sha256".to_string(),
+            created_at: timestamp,
+        }, &mut file)?;
 
         Ok(())
 
