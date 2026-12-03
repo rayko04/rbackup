@@ -1,5 +1,5 @@
 use crate::{
-    backup::create_manifest, manifest::create_snaps, repository::{
+    backup::create_manifest, manifest::{convert_to_snapshot, create_snaps}, repository::{
         check_repo_exists, create_repo, validate_path, validate_repo
     }, scanner::scan_path,
 };
@@ -66,10 +66,9 @@ fn run_backup(args: &[String]) -> Result<(), std::io::Error> {
 
     //get entries
     let entries =scan_path(&source_root, &source_root)?; 
-
     let manifests = create_manifest(&entries, &repo_path, &source_root)?;
-
-    create_snaps(&manifests, &repo_path)?;
+    let snapshot = convert_to_snapshot(&source_root, manifests)?;
+    create_snaps(&snapshot, &repo_path)?;
     Ok(())
 }
 
