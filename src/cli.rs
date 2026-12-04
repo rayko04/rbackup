@@ -1,5 +1,5 @@
 use crate::{
-    backup::create_manifest, manifest::{convert_to_snapshot, create_snaps}, repository::{
+    backup::create_manifest, manifest::{convert_to_snapshot, create_snaps, Snapshot, read_snapshots, ManifestKind, read_snapshot}, repository::{
         check_repo_exists, create_repo, validate_path, validate_repo
     }, scanner::scan_path,
 };
@@ -11,6 +11,52 @@ use std::{env, eprintln, fs, path::{self, PathBuf}, println};
 //Path is to PathBuf like str is to String
 fn extract_repo(arg: &str) -> PathBuf {
     PathBuf::from(arg)
+}
+
+//display all snapshots
+fn display_snapshots(snapshots: &[Snapshot]) {
+    if snapshots.is_empty() {
+        println!("No snapshots found.");
+        return;
+    }
+
+    println!(
+        "{:<35} {:<35} {:>10}","ID", "SOURCE", "ENTRIES");
+
+    println!("{}", "-".repeat(85));
+
+    for snapshot in snapshots {
+        println!("{:<35} {:<35} {:>10}", snapshot.id, snapshot.source_root.display(), snapshot.entries.len());
+    }
+}
+
+//display individual snapshot in detail (inspect)
+fn display_snapshot(snapshot: &Snapshot) {
+    println!("Snapshot ID: {}", snapshot.id);
+    println!("Source:      {}", snapshot.source_root.display());
+    println!("Created at:  {}", snapshot.created_at);
+    println!("Total entries: {}", snapshot.entries.len());
+
+    println!("\n{:<12} {:<45} {:>12}", "TYPE", "PATH", "SIZE");
+    println!("{}", "-".repeat(72));
+
+    for entry in &snapshot.entries {
+        let (entry_type, path) = match &entry.kind {
+            ManifestKind::File { .. } => ("FILE", entry.path.display().to_string()),
+            ManifestKind::Directory => ("DIRECTORY", entry.path.display().to_string()),
+            ManifestKind::Symlink { target } => (
+                "SYMLINK",
+                format!("{} -> {}", entry.path.display(), target.display()),
+            ),
+            ManifestKind::Other => ("OTHER", entry.path.display().to_string()),
+        };
+
+        let size = entry.size
+            .map(|s| format!("{s} B"))
+            .unwrap_or_else(|| "-".to_string());
+
+        println!("{:<12} {:<45} {:>12}", entry_type, path, size);
+    }
 }
 
 //run init cmd
@@ -72,6 +118,33 @@ fn run_backup(args: &[String]) -> Result<(), std::io::Error> {
     Ok(())
 }
 
+//run snapshot cmd
+fn run_snapshots(args: &[String]) -> Result<(), std::io::Error> {
+    
+    if args.len() != 4 || args[2] != "--repo" {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "Invalid Arguments\nUsage: rbackup snapshots --repo <repository>"));
+    }
+    let repo_path = path::absolute(extract_repo(&args[3]))?;
+    let snapshots = read_snapshots(&repo_path)?;
+    display_snapshots(&snapshots);
+
+    Ok(())
+}
+
+//run inspect cmd
+fn run_inspect(args: &[String]) -> Result<(), std::io::Error> {
+
+    if args.len() != 5 || args[3] != "--repo" {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "Invalid Arguments\nUsage: rbackup inspect <snapshot-id> --repo <repository>"));
+    }
+    let snapshot_id = &args[2];
+    let repo_path = path::absolute(extract_repo(&args[4]))?;
+    let snapshot = read_snapshot(&repo_path, snapshot_id)?;
+
+    display_snapshot(&snapshot);
+    Ok(())
+}
+
 pub fn run() {
     //read arguments and convert into a vector of strings
     let args: Vec<String> = env::args().collect();
@@ -93,6 +166,16 @@ pub fn run() {
         if let Err(e) = run_backup(&args)  {
             eprintln!("{e}");
         };
+        //check for snapshot cmd
+    } else if args[1] == "snapshots" {
+        if let Err(e) = run_snapshots(&args) {
+            eprintln!("Failed to list snapshots: {e}");
+        }
+        //check for inspect cmd
+    } else if args[1] == "inspect" {
+        if let Err(e) = run_inspect(&args) {
+            eprintln!("Failed to inspect snapshot: {e}");
+        }
     } else {
         println!("Invalid Arguments.");
         println!("Usage: rbackup <cmd>");

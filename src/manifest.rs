@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::{fs::{self,}, sync::atomic::{AtomicU64, Ordering},};
 use crate::scanner::create_tmp_file;
 
+//defines the type of manifest
 #[derive(Serialize, Deserialize)]
 pub enum ManifestKind {
     File{object_id: String},
@@ -11,6 +12,7 @@ pub enum ManifestKind {
     Other,
 }
 
+//struct to store the manifest
 #[derive(Serialize, Deserialize)]
 pub struct ManifestEntry {
     pub path: PathBuf,
@@ -19,6 +21,7 @@ pub struct ManifestEntry {
     pub modified: Option<std::time::SystemTime>,
 }
 
+//struct to store snapshot
 #[derive(Serialize, Deserialize)]
 pub struct Snapshot {
     pub id: String,
@@ -29,6 +32,7 @@ pub struct Snapshot {
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
+//get snapshot struct from vector of manifestEntry structs
 pub fn convert_to_snapshot(source_root: &Path, entries: Vec<ManifestEntry>) -> Result<Snapshot, std::io::Error> {
     let timestamp = std::time::SystemTime::now()
     .duration_since(std::time::UNIX_EPOCH)
@@ -46,11 +50,13 @@ pub fn convert_to_snapshot(source_root: &Path, entries: Vec<ManifestEntry>) -> R
     })
 }
 
+//get filename for snapshot
 fn create_snap_filename(repo_path: &Path, snapshot: &Snapshot) -> PathBuf {
     let snap_dir = repo_path.join("snapshots/");
     snap_dir.join(format!("{}.json", snapshot.id))
 }
 
+// create the actual snapshot file
 pub fn create_snaps(snapshot: &Snapshot, repo_path: &Path) -> Result<(), std::io::Error> {
 
     let mut tmp_created = Vec::new();
@@ -94,5 +100,51 @@ pub fn create_snaps(snapshot: &Snapshot, repo_path: &Path) -> Result<(), std::io
             Err(e)
         }
     }
+}
 
+//read all snapshot files
+pub fn read_snapshots(repo_path: &Path) -> Result<Vec<Snapshot>, std::io::Error> {
+    let snap_dir = repo_path.join("snapshots");
+    let mut snapshots = Vec::new();
+
+    for entry in std::fs::read_dir(snap_dir)? {
+        let entry = entry?;
+        let path = entry.path();
+
+        if path.extension().is_none_or(|ext| ext != "json") {
+            continue;
+        }
+
+        let file = match std::fs::File::open(&path) {
+            Ok(file) => file,
+            Err(e) => {
+                eprintln!("Could not open {}: {e}", path.display());
+                continue;
+            }
+        };
+
+        match serde_json::from_reader::<_, Snapshot>(file) {
+            Ok(snapshot) => snapshots.push(snapshot),
+            Err(e) => {
+                eprintln!("Invalid snapshot {}: {e}", path.display());
+            }
+        }
+    }
+
+    snapshots.sort_by_key(|snapshot| snapshot.created_at);
+
+    Ok(snapshots)
+}
+
+//read snapshot file by id
+pub fn read_snapshot(repo_path: &Path, snapshot_id: &str) -> Result<Snapshot, std::io::Error> {
+    let snap_file_path = repo_path
+        .join("snapshots")
+        .join(format!("{snapshot_id}.json"));
+
+    let file = std::fs::File::open(snap_file_path)?;
+
+    let snapshot: Snapshot = serde_json::from_reader(file)?;
+
+    Ok(snapshot)
 }
