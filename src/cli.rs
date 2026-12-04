@@ -1,7 +1,7 @@
 use crate::{
-    backup::create_manifest, manifest::{convert_to_snapshot, create_snaps, Snapshot, read_snapshots, ManifestKind, read_snapshot}, repository::{
+    backup::create_manifest, manifest::{convert_to_snapshot, create_snaps, Snapshot, read_snapshots, ManifestKind, read_snapshot, validate_snapshot_paths}, repository::{
         check_repo_exists, create_repo, validate_path, validate_repo
-    }, scanner::scan_path,
+    }, scanner::scan_path, restore::{restore_directories, restore_files}
 };
 
 use std::{env, eprintln, fs, path::{self, PathBuf}, println};
@@ -145,6 +145,34 @@ fn run_inspect(args: &[String]) -> Result<(), std::io::Error> {
     Ok(())
 }
 
+//run restore cmd
+fn run_restore(args: &[String]) -> Result<(), std::io::Error> {
+    if args.len() != 7 || args[3] != "--repo" || args[5] != "--target" {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Invalid Arguments\nUsage: rbackup restore <snapshot-id> --repo <repository> --target <destination>",
+        ));
+    }
+
+    let snapshot_id = &args[2];
+    let repo_path = path::absolute(extract_repo(&args[4]))?;
+    let target = path::absolute(extract_repo(&args[6]))?;
+
+    validate_repo(&repo_path)?;
+
+    let snapshot = read_snapshot(&repo_path, snapshot_id)?;
+
+    validate_snapshot_paths(&snapshot)?;
+    std::fs::create_dir_all(&target)?;
+
+    restore_directories(&snapshot, &target)?;
+    restore_files(&repo_path, &snapshot, &target)?;
+
+    println!("Restoration completed.");
+
+    Ok(())
+}
+
 pub fn run() {
     //read arguments and convert into a vector of strings
     let args: Vec<String> = env::args().collect();
@@ -175,6 +203,11 @@ pub fn run() {
     } else if args[1] == "inspect" {
         if let Err(e) = run_inspect(&args) {
             eprintln!("Failed to inspect snapshot: {e}");
+        }
+        //check for restore cmd
+    } else if args[1] == "restore" {
+        if let Err(e) = run_restore(&args) {
+            eprintln!("Restoration failed: {e}");
         }
     } else {
         println!("Invalid Arguments.");

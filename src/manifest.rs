@@ -148,3 +148,28 @@ pub fn read_snapshot(repo_path: &Path, snapshot_id: &str) -> Result<Snapshot, st
 
     Ok(snapshot)
 }
+
+//validate relative paths of entries in snapshot
+pub fn validate_snapshot_paths(snapshot: &Snapshot) -> Result<(), std::io::Error> {
+    use std::path::Component;
+
+    for entry in &snapshot.entries {
+        let path = &entry.path;
+
+        if path.is_absolute()
+            || path.components().any(|component| {
+                match component {
+                    Component::ParentDir | Component::RootDir | Component::Prefix(_) => true,
+                    _ => false,
+                }
+            })
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("Invalid path in snapshot: {}", path.display()),
+            ));
+        }
+    }
+
+    Ok(())
+}
