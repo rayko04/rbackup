@@ -1,5 +1,5 @@
 use crate::{
-    backup::create_manifest, manifest::{convert_to_snapshot, create_snaps, Snapshot, read_snapshots, ManifestKind, read_snapshot, validate_snapshot_paths}, repository::{
+    backup::create_manifest, backup::verify_snapshot, manifest::{convert_to_snapshot, create_snaps, Snapshot, read_snapshots, ManifestKind, read_snapshot, validate_snapshot_paths}, repository::{
         check_repo_exists, create_repo, validate_path, validate_repo
     }, scanner::scan_path, restore::{restore_directories, restore_files}
 };
@@ -173,6 +173,27 @@ fn run_restore(args: &[String]) -> Result<(), std::io::Error> {
     Ok(())
 }
 
+//run verify cmd
+fn run_verify(args: &[String]) -> Result<(), std::io::Error> {
+    if args.len() != 5 || args[3] != "--repo" {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Invalid Arguments\nUsage: rbackup verify <snapshot-id> --repo <repository>",
+        ));
+    }
+
+    let snapshot_id = &args[2];
+    let repo_path = path::absolute(extract_repo(&args[4]))?;
+
+    validate_repo(&repo_path)?;
+
+    let snapshot = read_snapshot(&repo_path, snapshot_id)?;
+
+    verify_snapshot(&repo_path, &snapshot);
+
+    Ok(())
+}
+
 pub fn run() {
     //read arguments and convert into a vector of strings
     let args: Vec<String> = env::args().collect();
@@ -189,25 +210,30 @@ pub fn run() {
         if let Err(e) = run_init(&args) {
             eprintln!("{e}");
         };
-        //check for backup cmd
+    //check for 'backup' cmd
     } else if args[1] == "backup" {
         if let Err(e) = run_backup(&args)  {
             eprintln!("{e}");
         };
-        //check for snapshot cmd
+    //check for 'snapshot' cmd
     } else if args[1] == "snapshots" {
         if let Err(e) = run_snapshots(&args) {
             eprintln!("Failed to list snapshots: {e}");
         }
-        //check for inspect cmd
+    //check for 'inspect' cmd
     } else if args[1] == "inspect" {
         if let Err(e) = run_inspect(&args) {
             eprintln!("Failed to inspect snapshot: {e}");
         }
-        //check for restore cmd
+    //check for 'restore' cmd
     } else if args[1] == "restore" {
         if let Err(e) = run_restore(&args) {
             eprintln!("Restoration failed: {e}");
+        }
+    //check for 'verify' cmd
+    } else if args[1] == "verify" {
+        if let Err(e) = run_verify(&args) {
+            eprintln!("Verification failed: {e}");
         }
     } else {
         println!("Invalid Arguments.");
