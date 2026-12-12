@@ -1,5 +1,5 @@
 use crate::{
-    backup::create_manifest, backup::verify_snapshot, manifest::{convert_to_snapshot, create_snaps, Snapshot, read_snapshots, ManifestKind, read_snapshot, validate_snapshot_paths}, repository::{
+    backup::create_manifest, backup::verify_snapshot, manifest::{convert_to_snapshot, create_snaps, Snapshot, read_snapshots, ManifestKind, read_snapshot, validate_snapshot_paths, delete_snapshot}, repository::{
         check_repo_exists, create_repo, validate_path, validate_repo, lock_repo_exclusive, lock_repo_shared
     }, scanner::scan_path, restore::{restore_directories, restore_files}
 };
@@ -218,6 +218,31 @@ fn run_verify(args: &[String]) -> Result<(), std::io::Error> {
     Ok(())
 }
 
+//run delete
+fn run_delete(args: &[String]) -> Result<(), std::io::Error> {
+    if args.len() != 5 || args[3] != "--repo" {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Invalid Arguments\nUsage: rbackup delete <snapshot-id> --repo <repository>",
+        ));
+    }
+
+    let snapshot_id = &args[2];
+    let repo_path = path::absolute(extract_repo(&args[4]))?;
+
+    validate_repo(&repo_path)?;
+
+    let _repo_lock = lock_repo_exclusive(&repo_path)?;
+
+    validate_repo(&repo_path)?;
+
+    delete_snapshot(&repo_path, snapshot_id)?;
+
+    println!("Snapshot {snapshot_id} deleted.");
+
+    Ok(())
+}
+
 pub fn run() {
     //read arguments and convert into a vector of strings
     let args: Vec<String> = env::args().collect();
@@ -258,6 +283,10 @@ pub fn run() {
     } else if args[1] == "verify" {
         if let Err(e) = run_verify(&args) {
             eprintln!("Verification failed: {e}");
+        }
+    } else if args[1] == "delete" {
+        if let Err(e) = run_delete(&args) {
+            eprintln!("Snapshot deletion failed: {e}");
         }
     } else {
         println!("Invalid Arguments.");

@@ -173,3 +173,44 @@ pub fn validate_snapshot_paths(snapshot: &Snapshot) -> Result<(), std::io::Error
 
     Ok(())
 }
+
+//validate snapshot id for deletion
+pub fn validate_snapshot_id(snapshot_id: &str) -> Result<(), std::io::Error> {
+    let parts: Vec<&str> = snapshot_id.split('-').collect();
+
+    if parts.len() != 3
+        || parts.iter().any(|part| {
+            part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit())
+        })
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Invalid snapshot ID",
+        ));
+    }
+
+    Ok(())
+}
+
+//delete snapshot (object deletion is handled by garbage collection)
+pub fn delete_snapshot(repo_path: &Path, snapshot_id: &str) -> Result<(), std::io::Error> {
+    validate_snapshot_id(snapshot_id)?;
+
+    let snapshot_path = repo_path
+        .join("snapshots")
+        .join(format!("{snapshot_id}.json"));
+
+        //symlink_metadata so that it does not follow symlink
+    let metadata = fs::symlink_metadata(&snapshot_path)?;
+
+    if !metadata.file_type().is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "Snapshot path is not a regular file",
+        ));
+    }
+
+    fs::remove_file(snapshot_path)?;
+
+    Ok(())
+}
