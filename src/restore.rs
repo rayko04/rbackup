@@ -1,4 +1,4 @@
-use crate::manifest::{Snapshot, ManifestKind};
+use crate::{manifest::{Snapshot, ManifestKind, validate_object_id}};
 use std::path::Path;
 
 //restore directories from snapshot
@@ -18,6 +18,7 @@ pub fn restore_directories(snapshot: &Snapshot, target: &Path) -> Result<(), std
 pub fn restore_files(repo_path: &Path, snapshot: &Snapshot, target: &Path) -> Result<(), std::io::Error> {
     for entry in &snapshot.entries {
         if let ManifestKind::File { object_id } = &entry.kind {
+            validate_object_id(object_id)?;
             let object_path = repo_path.join("objects").join(object_id);
             let destination_path = target.join(&entry.path);
 

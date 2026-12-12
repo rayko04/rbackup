@@ -1,7 +1,8 @@
 use serde::{Serialize, Deserialize};
 use std::path::{Path, PathBuf};
-use std::{fs::{self,}, sync::atomic::{AtomicU64, Ordering},};
+use std::{fs::{self, File}, sync::atomic::{AtomicU64, Ordering},};
 use crate::scanner::create_tmp_file;
+use std::collections::HashSet;
 
 //defines the type of manifest
 #[derive(Serialize, Deserialize)]
@@ -213,4 +214,57 @@ pub fn delete_snapshot(repo_path: &Path, snapshot_id: &str) -> Result<(), std::i
     fs::remove_file(snapshot_path)?;
 
     Ok(())
+}
+
+// validate object id for deletion
+pub fn validate_object_id(object_id: &str) -> Result<(), std::io::Error> {
+    if object_id.len() != 64
+        || !object_id.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("Invalid object ID: {object_id}"),
+        ));
+    }
+
+    Ok(())
+}
+
+// make a collection (Set) of objects in use
+pub fn collect_referenced_objects(repo_path: &Path) -> Result<HashSet<String>, std::io::Error> {
+    let snapshots_dir = repo_path.join("snapshots");
+    let mut referenced_objects = HashSet::new();
+
+    for entry in fs::read_dir(&snapshots_dir)? {
+        let entry = entry?;
+        let path = entry.path();
+
+        // Ignore files that are not JSON manifests.
+        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+            continue;
+        }
+
+        // Reject symlinks and non-regular manifest files.
+        let metadata = fs::symlink_metadata(&path)?;
+
+        if !metadata.file_type().is_file() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("Invalid snapshot file: {}", path.display()),
+            ));
+        }
+
+        // A malformed manifest must abort collection.
+        let file = File::open(&path)?;
+        let snapshot: Snapshot = serde_json::from_reader(file)?;
+
+        for entry in &snapshot.entries {
+            if let ManifestKind::File { object_id } = &entry.kind {
+                validate_object_id(object_id)?;
+                referenced_objects.insert(object_id.clone());
+            }
+        }
+    }
+
+    Ok(referenced_objects)
 }

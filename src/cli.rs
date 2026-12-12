@@ -1,5 +1,5 @@
 use crate::{
-    backup::create_manifest, backup::verify_snapshot, manifest::{convert_to_snapshot, create_snaps, Snapshot, read_snapshots, ManifestKind, read_snapshot, validate_snapshot_paths, delete_snapshot}, repository::{
+    backup::{create_manifest, verify_snapshot, garbage_collect}, manifest::{convert_to_snapshot, create_snaps, Snapshot, read_snapshots, ManifestKind, read_snapshot, validate_snapshot_paths, delete_snapshot}, repository::{
         check_repo_exists, create_repo, validate_path, validate_repo, lock_repo_exclusive, lock_repo_shared
     }, scanner::scan_path, restore::{restore_directories, restore_files}
 };
@@ -243,6 +243,32 @@ fn run_delete(args: &[String]) -> Result<(), std::io::Error> {
     Ok(())
 }
 
+//run gc
+fn run_gc(args: &[String]) -> Result<(), std::io::Error> {
+    if (args.len() != 4 && args.len() != 5)
+        || args[2] != "--repo"
+        || (args.len() == 5 && args[4] != "--dry-run")
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Invalid Arguments\nUsage: rbackup gc --repo <repository> [--dry-run]",
+        ));
+    }
+
+    let repo_path = path::absolute(extract_repo(&args[3]))?;
+    let dry_run = args.len() == 5;
+
+    validate_repo(&repo_path)?;
+
+    let _repo_lock = lock_repo_exclusive(&repo_path)?;
+
+    validate_repo(&repo_path)?;
+
+    garbage_collect(&repo_path, dry_run)?;
+
+    Ok(())
+}
+
 pub fn run() {
     //read arguments and convert into a vector of strings
     let args: Vec<String> = env::args().collect();
@@ -287,6 +313,10 @@ pub fn run() {
     } else if args[1] == "delete" {
         if let Err(e) = run_delete(&args) {
             eprintln!("Snapshot deletion failed: {e}");
+        }
+    } else if args[1] == "gc" {
+        if let Err(e) = run_gc(&args) {
+            eprintln!("Garbage collection failed: {e}");
         }
     } else {
         println!("Invalid Arguments.");
