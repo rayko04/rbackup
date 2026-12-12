@@ -1,8 +1,40 @@
 use std::{
-    fs::{self, OpenOptions}, path::{Path, PathBuf},
+    fs::{self, OpenOptions, File}, path::{Path, PathBuf},
 };
-
+use fs2::FileExt;
 use crate::config;
+
+//lock repo for write access
+pub fn lock_repo_exclusive(repo_path: &Path) -> Result<File, std::io::Error> {
+    let lock_path = repo_path.join(".rbackup.lock");
+
+    let lock_file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(lock_path)?;
+
+    FileExt::lock_exclusive(&lock_file)?;
+
+    Ok(lock_file)
+}
+
+//lock repo for read access
+pub fn lock_repo_shared(repo_path: &Path) -> Result<File, std::io::Error> {
+    let lock_path = repo_path.join(".rbackup.lock");
+
+    let lock_file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(lock_path)?;
+
+    FileExt::lock_shared(&lock_file)?;
+
+    Ok(lock_file)
+}
 
 pub fn is_dir_empty(path: &Path) -> Result<bool, std::io::Error> {
     let mut entries = fs::read_dir(path)?;

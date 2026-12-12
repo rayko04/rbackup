@@ -1,6 +1,6 @@
 use crate::{
     backup::create_manifest, backup::verify_snapshot, manifest::{convert_to_snapshot, create_snaps, Snapshot, read_snapshots, ManifestKind, read_snapshot, validate_snapshot_paths}, repository::{
-        check_repo_exists, create_repo, validate_path, validate_repo
+        check_repo_exists, create_repo, validate_path, validate_repo, lock_repo_exclusive, lock_repo_shared
     }, scanner::scan_path, restore::{restore_directories, restore_files}
 };
 
@@ -107,7 +107,12 @@ fn run_backup(args: &[String]) -> Result<(), std::io::Error> {
     if repo_path.starts_with(&source_root) {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "Invalid repo path: Repo cannot exist within source path"));
     }
+    
+    validate_repo(&repo_path)?; 
 
+    //exclusive lock
+    let _repo_lock = lock_repo_exclusive(&repo_path)?;
+    
     validate_repo(&repo_path)?; 
 
     //get entries
@@ -125,6 +130,13 @@ fn run_snapshots(args: &[String]) -> Result<(), std::io::Error> {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "Invalid Arguments\nUsage: rbackup snapshots --repo <repository>"));
     }
     let repo_path = path::absolute(extract_repo(&args[3]))?;
+
+    validate_repo(&repo_path)?;
+    //shared lock
+    let _repo_lock = lock_repo_shared(&repo_path)?;
+
+    validate_repo(&repo_path)?;
+
     let snapshots = read_snapshots(&repo_path)?;
     display_snapshots(&snapshots);
 
@@ -139,6 +151,13 @@ fn run_inspect(args: &[String]) -> Result<(), std::io::Error> {
     }
     let snapshot_id = &args[2];
     let repo_path = path::absolute(extract_repo(&args[4]))?;
+
+    validate_repo(&repo_path)?;
+    //shared lock
+    let _repo_lock = lock_repo_shared(&repo_path)?;
+
+    validate_repo(&repo_path)?;
+
     let snapshot = read_snapshot(&repo_path, snapshot_id)?;
 
     display_snapshot(&snapshot);
@@ -157,6 +176,10 @@ fn run_restore(args: &[String]) -> Result<(), std::io::Error> {
     let snapshot_id = &args[2];
     let repo_path = path::absolute(extract_repo(&args[4]))?;
     let target = path::absolute(extract_repo(&args[6]))?;
+
+    validate_repo(&repo_path)?;
+    //shared lock
+    let _repo_lock = lock_repo_shared(&repo_path)?;
 
     validate_repo(&repo_path)?;
 
@@ -185,10 +208,11 @@ fn run_verify(args: &[String]) -> Result<(), std::io::Error> {
     let snapshot_id = &args[2];
     let repo_path = path::absolute(extract_repo(&args[4]))?;
 
+    //shared lock
+    let _repo_lock = lock_repo_shared(&repo_path)?;
+
     validate_repo(&repo_path)?;
-
     let snapshot = read_snapshot(&repo_path, snapshot_id)?;
-
     verify_snapshot(&repo_path, &snapshot);
 
     Ok(())
