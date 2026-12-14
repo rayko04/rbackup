@@ -1,8 +1,9 @@
-use std::{
-    fs::{self, OpenOptions, File}, path::{Path, PathBuf},
-};
-use fs2::FileExt;
 use crate::config;
+use fs2::FileExt;
+use std::{
+    fs::{self, File, OpenOptions},
+    path::{Path, PathBuf},
+};
 
 //lock repo for write access
 pub fn lock_repo_exclusive(repo_path: &Path) -> Result<File, std::io::Error> {
@@ -45,17 +46,22 @@ pub fn is_dir_empty(path: &Path) -> Result<bool, std::io::Error> {
 //  1. It exists and is an empty directory.
 //  2. It doesn't exist.
 pub fn validate_path(path: &Path) -> Result<(), std::io::Error> {
-    
     match fs::exists(path) {
         Ok(true) => {
             if !path.is_dir() {
-                Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "Path not a directory"))
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "Path not a directory",
+                ))
             } else if !is_dir_empty(path)? {
-                Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "Directory not empty"))
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "Directory not empty",
+                ))
             } else {
                 Ok(())
             }
-        },
+        }
         Ok(false) => Ok(()),
         Err(e) => Err(e),
     }
@@ -82,11 +88,16 @@ pub fn validate_repo(path: &Path) -> Result<(), std::io::Error> {
     let metadata = fs::symlink_metadata(path)?;
 
     if !metadata.is_dir() {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "Path not a directory"))
+        Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Path not a directory",
+        ))
     } else if is_dir_empty(path)? {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "Directory empty"))
+        Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Directory empty",
+        ))
     } else {
-
         let entries = fs::read_dir(path)?;
         let mut actual_layout = Vec::new();
 
@@ -120,13 +131,20 @@ pub fn validate_repo(path: &Path) -> Result<(), std::io::Error> {
         }
 
         let timestamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(std::io::Error::other)?
-        .as_secs();
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(std::io::Error::other)?
+            .as_secs();
 
         let config: config::RepositoryConfig = config::read_config(path)?;
-        if config.version != 1 || config.hash_algo != "sha256" || config.created_at == 0 || timestamp < config.created_at {
-            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "Unsupported/Invalid Config Format"));
+        if config.version != 1
+            || config.hash_algo != "sha256"
+            || config.created_at == 0
+            || timestamp < config.created_at
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "Unsupported/Invalid Config Format",
+            ));
         }
         Ok(())
     }
@@ -134,7 +152,6 @@ pub fn validate_repo(path: &Path) -> Result<(), std::io::Error> {
 
 //Records existing directories from input path
 pub fn check_repo_exists(path: &Path) -> Result<PathBuf, std::io::Error> {
-    
     let mut existed_path = path;
     loop {
         if fs::exists(existed_path)? {
@@ -142,14 +159,18 @@ pub fn check_repo_exists(path: &Path) -> Result<PathBuf, std::io::Error> {
         }
         match existed_path.parent() {
             Some(cur_path) => existed_path = cur_path,
-            None => return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "No existing parent directory found")),
+            None => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "No existing parent directory found",
+                ));
+            }
         }
     }
 }
 
 //Repo cleaning in case of partial initialization
 fn clean_repo(dirs: &[PathBuf], files: &[PathBuf]) -> Result<(), std::io::Error> {
-
     for path in files {
         fs::remove_file(path)?;
     }
@@ -166,22 +187,21 @@ fn clean_repo(dirs: &[PathBuf], files: &[PathBuf]) -> Result<(), std::io::Error>
 //  4.tmp/
 // Handles partial initialization by cleaning the repo.
 pub fn create_repo(path: &Path, existed_path: &Path) -> Result<(), std::io::Error> {
-    
     let mut curr_path = existed_path.to_path_buf();
-    let prefix = path.strip_prefix(existed_path)
-    .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+    let prefix = path
+        .strip_prefix(existed_path)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
 
     let mut dirs: Vec<PathBuf> = Vec::new();
     let mut files: Vec<PathBuf> = Vec::new();
 
     let result = (|| -> Result<(), std::io::Error> {
-
         for component in prefix.components() {
             curr_path.push(component);
             fs::create_dir(&curr_path)?;
             dirs.push(curr_path.clone());
         }
-        
+
         let mut new_mod = path.join("objects/");
         fs::create_dir(&new_mod)?;
         dirs.push(new_mod);
@@ -195,27 +215,32 @@ pub fn create_repo(path: &Path, existed_path: &Path) -> Result<(), std::io::Erro
         dirs.push(new_mod);
 
         new_mod = path.join("config");
-        let mut file = OpenOptions::new().write(true).create_new(true).open(&new_mod)?;
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&new_mod)?;
         files.push(new_mod);
 
         let timestamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(std::io::Error::other)?
-        .as_secs();
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(std::io::Error::other)?
+            .as_secs();
 
-        config::write_config(&config::RepositoryConfig {
-            version: 1,
-            hash_algo: "sha256".to_string(),
-            created_at: timestamp,
-        }, &mut file)?;
+        config::write_config(
+            &config::RepositoryConfig {
+                version: 1,
+                hash_algo: "sha256".to_string(),
+                created_at: timestamp,
+            },
+            &mut file,
+        )?;
 
         Ok(())
-
-    }) ();
+    })();
 
     if let Err(e) = result {
-        if let Err(ee) = clean_repo(&dirs, &files)  {
-            eprintln!("Cleanup also failed: {ee}");   
+        if let Err(ee) = clean_repo(&dirs, &files) {
+            eprintln!("Cleanup also failed: {ee}");
         }
         return Err(e);
     }

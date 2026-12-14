@@ -1,7 +1,17 @@
-use std::{path::Path, fs::{self, File}, io::Read};
+use crate::{
+    entry::{Entry, EntryKind},
+    manifest::{
+        ManifestEntry, ManifestKind, Snapshot, collect_referenced_objects, validate_object_id,
+    },
+    scanner::create_obj,
+};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
-use crate::{entry::{Entry, EntryKind}, scanner::create_obj, manifest::{ManifestEntry, ManifestKind, Snapshot, collect_referenced_objects, validate_object_id}};
+use std::{
+    fs::{self, File},
+    io::Read,
+    path::Path,
+};
 
 //struct for counting object verifications inside a snapshot
 pub struct VerificationReport {
@@ -36,31 +46,38 @@ pub struct GarbageCollectionReport {
     pub errors: Vec<String>,
 }
 
-pub fn create_manifest(entries: &[Entry], repo_path: &Path, source_root: &Path) -> Result<Vec<ManifestEntry>, std::io::Error> {
-
+pub fn create_manifest(
+    entries: &[Entry],
+    repo_path: &Path,
+    source_root: &Path,
+) -> Result<Vec<ManifestEntry>, std::io::Error> {
     //output vector
     let mut output: Vec<ManifestEntry> = Vec::new();
 
     for entry in entries {
-
-       let kind =  match &entry.kind {
+        let kind = match &entry.kind {
             EntryKind::File => {
                 let src_file_path = source_root.join(&entry.path);
                 let object_id = create_obj(repo_path, &src_file_path)?;
                 ManifestKind::File { object_id }
-            },
+            }
             EntryKind::Directory => ManifestKind::Directory,
-            EntryKind::Symlink { target } => ManifestKind::Symlink { target: target.clone() },
+            EntryKind::Symlink { target } => ManifestKind::Symlink {
+                target: target.clone(),
+            },
             EntryKind::Other => ManifestKind::Other,
         };
-        
 
-        output.push(ManifestEntry { path: entry.path.clone(), kind, size: entry.size, modified: entry.modified});
+        output.push(ManifestEntry {
+            path: entry.path.clone(),
+            kind,
+            size: entry.size,
+            modified: entry.modified,
+        });
     }
 
     Ok(output)
 }
-
 
 //verify object by checking its hash values
 pub fn verify_object(object_path: &Path, expected_hash: &str) -> Result<bool, std::io::Error> {
@@ -136,7 +153,6 @@ pub fn plan_garbage_collection(repo_path: &Path) -> Result<GarbageCollectionPlan
     let referenced = collect_referenced_objects(repo_path)?;
     let mut found_objects = HashSet::new();
 
-
     let objects_dir = repo_path.join("objects");
     let mut retained = 0usize;
     let mut orphaned = Vec::new();
@@ -152,7 +168,10 @@ pub fn plan_garbage_collection(repo_path: &Path) -> Result<GarbageCollectionPlan
         if !file_type.is_file() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
-                format!("Unexpected entry in objects directory: {}", object_path.display()),
+                format!(
+                    "Unexpected entry in objects directory: {}",
+                    object_path.display()
+                ),
             ));
         }
 
@@ -186,13 +205,13 @@ pub fn plan_garbage_collection(repo_path: &Path) -> Result<GarbageCollectionPlan
     }
 
     for object_id in &referenced {
-    if !found_objects.contains(object_id) {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            format!("Snapshot references missing object: {object_id}"),
-        ));
+        if !found_objects.contains(object_id) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("Snapshot references missing object: {object_id}"),
+            ));
+        }
     }
-}
 
     Ok(GarbageCollectionPlan {
         retained,
@@ -202,7 +221,10 @@ pub fn plan_garbage_collection(repo_path: &Path) -> Result<GarbageCollectionPlan
 }
 
 //execute gc
-pub fn execute_garbage_collection(repo_path: &Path, plan: &GarbageCollectionPlan) -> GarbageCollectionReport {
+pub fn execute_garbage_collection(
+    repo_path: &Path,
+    plan: &GarbageCollectionPlan,
+) -> GarbageCollectionReport {
     let mut report = GarbageCollectionReport {
         retained: plan.retained,
         deleted: 0,
@@ -215,10 +237,9 @@ pub fn execute_garbage_collection(repo_path: &Path, plan: &GarbageCollectionPlan
 
     for candidate in &plan.orphaned {
         if let Err(e) = validate_object_id(&candidate.id) {
-            report.errors.push(format!(
-                "Invalid object ID {}: {e}",
-                candidate.id
-            ));
+            report
+                .errors
+                .push(format!("Invalid object ID {}: {e}", candidate.id));
             continue;
         }
 
@@ -231,10 +252,9 @@ pub fn execute_garbage_collection(repo_path: &Path, plan: &GarbageCollectionPlan
                 continue;
             }
             Err(e) => {
-                report.errors.push(format!(
-                    "Cannot inspect {}: {e}",
-                    candidate.id
-                ));
+                report
+                    .errors
+                    .push(format!("Cannot inspect {}: {e}", candidate.id));
                 continue;
             }
         };
@@ -260,10 +280,9 @@ pub fn execute_garbage_collection(repo_path: &Path, plan: &GarbageCollectionPlan
                 report.disappeared += 1;
             }
             Err(e) => {
-                report.errors.push(format!(
-                    "Failed to delete {}: {e}",
-                    candidate.id
-                ));
+                report
+                    .errors
+                    .push(format!("Failed to delete {}: {e}", candidate.id));
             }
         }
     }
@@ -278,7 +297,10 @@ pub fn garbage_collect(repo_path: &Path, dry_run: bool) -> Result<(), std::io::E
     println!("Garbage collection plan:");
     println!("Objects retained: {}", plan.retained);
     println!("Objects to remove: {}", plan.orphaned.len());
-    println!("Potential space reclamation: {} bytes", plan.bytes_to_reclaim);
+    println!(
+        "Potential space reclamation: {} bytes",
+        plan.bytes_to_reclaim
+    );
 
     for candidate in &plan.orphaned {
         println!(

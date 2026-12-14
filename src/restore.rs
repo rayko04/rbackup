@@ -1,4 +1,4 @@
-use crate::{manifest::{Snapshot, ManifestKind, validate_object_id}};
+use crate::manifest::{ManifestKind, Snapshot, validate_object_id};
 use std::path::Path;
 
 //restore directories from snapshot
@@ -15,7 +15,11 @@ pub fn restore_directories(snapshot: &Snapshot, target: &Path) -> Result<(), std
 }
 
 //restore files from snapshot
-pub fn restore_files(repo_path: &Path, snapshot: &Snapshot, target: &Path) -> Result<(), std::io::Error> {
+pub fn restore_files(
+    repo_path: &Path,
+    snapshot: &Snapshot,
+    target: &Path,
+) -> Result<(), std::io::Error> {
     for entry in &snapshot.entries {
         if let ManifestKind::File { object_id } = &entry.kind {
             validate_object_id(object_id)?;
@@ -24,14 +28,13 @@ pub fn restore_files(repo_path: &Path, snapshot: &Snapshot, target: &Path) -> Re
 
             let mut source = std::fs::File::open(object_path)?;
             let mut destination = match std::fs::OpenOptions::new()
-                .write(true).create_new(true).open(&destination_path)
+                .write(true)
+                .create_new(true)
+                .open(&destination_path)
             {
                 Ok(file) => file,
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    eprintln!(
-                        "[SKIPPED] {} (already exists)",
-                        entry.path.display()
-                    );
+                    eprintln!("[SKIPPED] {} (already exists)", entry.path.display());
                     continue;
                 }
                 Err(e) => return Err(e),
@@ -51,10 +54,7 @@ pub fn restore_files(repo_path: &Path, snapshot: &Snapshot, target: &Path) -> Re
 
                 return Err(std::io::Error::new(
                     e.kind(),
-                    format!(
-                        "Failed to restore {}: {e}",
-                        destination_path.display()
-                    ),
+                    format!("Failed to restore {}: {e}", destination_path.display()),
                 ));
             }
             println!("[OK] {}", entry.path.display());

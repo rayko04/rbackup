@@ -1,15 +1,18 @@
-use serde::{Serialize, Deserialize};
-use std::path::{Path, PathBuf};
-use std::{fs::{self, File}, sync::atomic::{AtomicU64, Ordering},};
 use crate::scanner::create_tmp_file;
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::{
+    fs::{self, File},
+    sync::atomic::{AtomicU64, Ordering},
+};
 
 //defines the type of manifest
 #[derive(Serialize, Deserialize)]
 pub enum ManifestKind {
-    File{object_id: String},
+    File { object_id: String },
     Directory,
-    Symlink{target: PathBuf},
+    Symlink { target: PathBuf },
     Other,
 }
 
@@ -34,11 +37,14 @@ pub struct Snapshot {
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
 //get snapshot struct from vector of manifestEntry structs
-pub fn convert_to_snapshot(source_root: &Path, entries: Vec<ManifestEntry>) -> Result<Snapshot, std::io::Error> {
+pub fn convert_to_snapshot(
+    source_root: &Path,
+    entries: Vec<ManifestEntry>,
+) -> Result<Snapshot, std::io::Error> {
     let timestamp = std::time::SystemTime::now()
-    .duration_since(std::time::UNIX_EPOCH)
-    .map_err(std::io::Error::other)?
-    .as_secs();
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(std::io::Error::other)?
+        .as_secs();
 
     let counter = COUNTER.fetch_add(1, Ordering::Relaxed);
     let id = format!("{timestamp}-{}-{counter}", std::process::id());
@@ -59,27 +65,25 @@ fn create_snap_filename(repo_path: &Path, snapshot: &Snapshot) -> PathBuf {
 
 // create the actual snapshot file
 pub fn create_snaps(snapshot: &Snapshot, repo_path: &Path) -> Result<(), std::io::Error> {
-
     let mut tmp_created = Vec::new();
     let mut snap_created = Vec::new();
     let result = (|| -> Result<(), std::io::Error> {
-
         let (tmp_file_path, tmp_file) = create_tmp_file(repo_path)?;
         //let (snap_file_path, snap_file) = create_snap_file(repo_path)?;
         tmp_created.push(tmp_file_path.clone());
         serde_json::to_writer(&tmp_file, snapshot)?;
 
         let snap_file_path = create_snap_filename(repo_path, snapshot);
-        
+
         match fs::hard_link(&tmp_file_path, &snap_file_path) {
             Ok(()) => {
                 snap_created.push(snap_file_path);
-            },
-            Err(e) =>  return Err(e),
+            }
+            Err(e) => return Err(e),
         }
         Ok(())
-    }) ();
-    
+    })();
+
     match result {
         Ok(_) => {
             for file_path in tmp_created {
@@ -158,11 +162,9 @@ pub fn validate_snapshot_paths(snapshot: &Snapshot) -> Result<(), std::io::Error
         let path = &entry.path;
 
         if path.is_absolute()
-            || path.components().any(|component| {
-                match component {
-                    Component::ParentDir | Component::RootDir | Component::Prefix(_) => true,
-                    _ => false,
-                }
+            || path.components().any(|component| match component {
+                Component::ParentDir | Component::RootDir | Component::Prefix(_) => true,
+                _ => false,
             })
         {
             return Err(std::io::Error::new(
@@ -180,9 +182,9 @@ pub fn validate_snapshot_id(snapshot_id: &str) -> Result<(), std::io::Error> {
     let parts: Vec<&str> = snapshot_id.split('-').collect();
 
     if parts.len() != 3
-        || parts.iter().any(|part| {
-            part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit())
-        })
+        || parts
+            .iter()
+            .any(|part| part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()))
     {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
@@ -201,7 +203,7 @@ pub fn delete_snapshot(repo_path: &Path, snapshot_id: &str) -> Result<(), std::i
         .join("snapshots")
         .join(format!("{snapshot_id}.json"));
 
-        //symlink_metadata so that it does not follow symlink
+    //symlink_metadata so that it does not follow symlink
     let metadata = fs::symlink_metadata(&snapshot_path)?;
 
     if !metadata.file_type().is_file() {
@@ -219,7 +221,9 @@ pub fn delete_snapshot(repo_path: &Path, snapshot_id: &str) -> Result<(), std::i
 // validate object id for deletion
 pub fn validate_object_id(object_id: &str) -> Result<(), std::io::Error> {
     if object_id.len() != 64
-        || !object_id.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        || !object_id
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
     {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,

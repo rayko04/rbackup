@@ -1,12 +1,15 @@
-mod entry;
-mod scanner;
-mod repository;
 mod backup;
-mod manifest;
 mod cli;
 mod config;
+mod entry;
+mod manifest;
+mod repository;
 mod restore;
+mod scanner;
 
 fn main() {
-    cli::run();
+    if let Err(e) = cli::run() {
+        eprintln!("Error: {e}");
+        std::process::exit(1);
+    }
 }
