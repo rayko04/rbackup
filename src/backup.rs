@@ -101,7 +101,10 @@ pub fn verify_object(object_path: &Path, expected_hash: &str) -> Result<bool, st
 }
 
 //verify snapshot by verifying each object
-pub fn verify_snapshot(repo_path: &Path, snapshot: &Snapshot) -> VerificationReport {
+pub fn verify_snapshot(
+    repo_path: &Path,
+    snapshot: &Snapshot,
+) -> Result<VerificationReport, std::io::Error> {
     let mut report = VerificationReport {
         valid: 0,
         corrupted: 0,
@@ -116,6 +119,7 @@ pub fn verify_snapshot(repo_path: &Path, snapshot: &Snapshot) -> VerificationRep
                 report.inaccessible += 1;
                 continue;
             }
+            
             let object_path = repo_path.join("objects").join(object_id);
 
             match verify_object(&object_path, object_id) {
@@ -145,7 +149,13 @@ pub fn verify_snapshot(repo_path: &Path, snapshot: &Snapshot) -> VerificationRep
     println!("Missing:      {}", report.missing);
     println!("Inaccessible: {}", report.inaccessible);
 
-    report
+    if report.corrupted + report.missing + report.inaccessible > 0 {
+        return Err(std::io::Error::other(
+            "Snapshot verification failed. See the report above.",
+        ));
+    }
+
+    Ok(report)
 }
 
 // plan garbage collection

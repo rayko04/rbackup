@@ -102,6 +102,25 @@ pub fn create_tmp_file(repo_path: &Path) -> Result<(PathBuf, File), std::io::Err
     }
 }
 
+/// hash an existing file
+fn hash_file(path: &Path) -> Result<String, std::io::Error> {
+    let mut file = File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 1500];
+
+    loop {
+        let bytes_read = file.read(&mut buf)?;
+
+        if bytes_read == 0 {
+            break;
+        }
+
+        hasher.update(&buf[..bytes_read]);
+    }
+
+    Ok(hex::encode(hasher.finalize()))
+}
+
 //Create object file. It Includes:
 //  1) Src file reading
 //  2) Tmp file writing
@@ -117,7 +136,7 @@ pub fn create_obj(repo_path: &Path, src_file_path: &Path) -> Result<String, std:
     //tmp file creation for reading data
     let (tmp_file_path, mut tmp_file) = create_tmp_file(repo_path)?;
 
-    let result = (|| -> Result<String, std::io::Error> {
+    let result = (|| -> Result<(String, bool), std::io::Error> {
         let mut hasher = Sha256::new();
 
         //read src file in chunks
@@ -134,33 +153,51 @@ pub fn create_obj(repo_path: &Path, src_file_path: &Path) -> Result<String, std:
             //write into a tmp file
             tmp_file.write_all(chunk)?;
         }
+
+        tmp_file.flush()?;
         //finalize hash
         let hash = hasher.finalize();
         let hash_string = hex::encode(hash);
 
         //object file path using the hash
-        let obj_file_path = repo_path.join("objects/".to_owned() + &hash_string);
+        let obj_file_path = repo_path.join("objects").join(&hash_string);
 
         //checks file existence internally and handles race condition
         match fs::hard_link(&tmp_file_path, &obj_file_path) {
-            Ok(()) => Ok(hash_string),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(hash_string),
+            Ok(()) => Ok((hash_string, true)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                // An object with this hash already exists.
+                let existing_hash = hash_file(&obj_file_path)?;
+
+                if existing_hash == hash_string {
+                    // Existing object is valid; reuse it.
+                    Ok((hash_string, true))
+                } else {
+                    // Existing object is corrupted; replace it (rename replaces if destination exists)
+                    fs::rename(&tmp_file_path, &obj_file_path)?;
+
+                    // Temporary file has been moved.
+                    Ok((hash_string, false))
+                }
+            }
             Err(e) => Err(e),
         }
     })();
 
     //tmp file cleanup
-    let hash_string = match result {
-        Ok(hash_string) => {
-            fs::remove_file(&tmp_file_path)?;
+    match result {
+        Ok((hash_string, tmp_exists)) => {
+            if tmp_exists {
+                fs::remove_file(&tmp_file_path)?;
+            }
             Ok(hash_string)
         }
+
         Err(e) => {
-            if let Err(ee) = fs::remove_file(&tmp_file_path) {
-                eprintln!("Cleanup also failed: {ee}");
+            if let Err(cleanup_error) = fs::remove_file(&tmp_file_path) {
+                eprintln!("Cleanup also failed: {cleanup_error}");
             }
             Err(e)
         }
-    }?;
-    Ok(hash_string)
+    }
 }

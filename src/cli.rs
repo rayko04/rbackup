@@ -286,7 +286,7 @@ fn run_verify(snapshot_id: &str, repo_arg: &PathBuf) -> Result<(), std::io::Erro
 
     validate_repo(&repo_path)?;
     let snapshot = read_snapshot(&repo_path, snapshot_id)?;
-    verify_snapshot(&repo_path, &snapshot);
+    verify_snapshot(&repo_path, &snapshot)?;
 
     Ok(())
 }
