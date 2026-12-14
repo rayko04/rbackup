@@ -415,44 +415,6 @@ The project uses the following Rust crates:
 
 See `Cargo.toml` for the complete dependency list and versions.
 
-## Development
-
-Build the project:
-
-```bash
-cargo build
-```
-
-Run tests:
-
-```bash
-cargo test
-```
-
-Run Clippy:
-
-```bash
-cargo clippy -- -D warnings
-```
-
-Check formatting:
-
-```bash
-cargo fmt --check
-```
-
-Apply formatting:
-
-```bash
-cargo fmt
-```
-
-Build an optimized release executable:
-
-```bash
-cargo build --release
-```
-
 ## Current Limitations
 
 `rbackup` is an evolving backup utility. The current implementation has some limitations:
